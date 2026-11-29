@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 import garmin_archive as ga
 
-MAPPING_VERSION = "0.1.2"
+MAPPING_VERSION = "0.2.0"
 REPO_DIR = Path(__file__).resolve().parent
 CODESYSTEM_FILE = REPO_DIR / "fhir" / "CodeSystem-garmin-metrics.json"
 DEFAULT_BASE = "https://github.com/jollyjoker992/garmin-archive/fhir"
@@ -205,11 +205,19 @@ class DayMapper:
 
     # -- references and identifiers -----------------------------------------
 
+    def scoped(self, kind: str, value: str) -> str:
+        """The identifier value with the account in it, so two accounts in one server never share one."""
+        if kind == "garmin-user":
+            return value
+        if not self.user_id:
+            raise MappingError("no Garmin user id found in this day's files")
+        return scoped_value(self.user_id, value)
+
     def ident(self, kind: str, value: str) -> list[dict]:
-        return [{"system": f"{self.base}/identifier/{kind}", "value": value}]
+        return [{"system": f"{self.base}/identifier/{kind}", "value": self.scoped(kind, value)}]
 
     def ref(self, rtype: str, kind: str, value: str) -> dict:
-        return {"reference": f"{rtype}?identifier={self.base}/identifier/{kind}|{value}"}
+        return {"reference": f"{rtype}?identifier={self.base}/identifier/{kind}|{self.scoped(kind, value)}"}
 
     def subject(self) -> dict:
         if not self.user_id:
@@ -713,6 +721,12 @@ class DayMapper:
 # --------------------------------------------------------------------------
 
 
+def scoped_value(user_id: str, value: str) -> str:
+    """`<user id>/<value>`: a day's key, a reading's timestamp or a device id means something only inside
+    one account. A workout keeps `activity/<id>...`: Garmin's activity ids are unique across accounts."""
+    return value if value.startswith("activity/") else f"{user_id}/{value}"
+
+
 def patient_resource(base: str, user_id: str, name: str) -> dict:
     patient = {"resourceType": "Patient",
                "identifier": [{"system": f"{base}/identifier/garmin-user", "value": user_id}],
@@ -729,7 +743,7 @@ def patient_resource(base: str, user_id: str, name: str) -> dict:
 
 def device_resource(base: str, device_id: str, user_id: str) -> dict:
     return {"resourceType": "Device",
-            "identifier": [{"system": f"{base}/identifier/garmin-device", "value": device_id}],
+            "identifier": [{"system": f"{base}/identifier/garmin-device", "value": scoped_value(user_id, device_id)}],
             "manufacturer": "Garmin",
             "patient": {"reference": f"Patient?identifier={base}/identifier/garmin-user|{user_id}"}}
 

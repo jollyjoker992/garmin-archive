@@ -1,9 +1,11 @@
-"""Tests for the FIT helpers in tools/medplum_agent.py. No network, no FIT SDK needed.
+"""Tests for the FIT helpers and the choice of account in tools/medplum_agent.py. No network, no FIT SDK needed.
 
     python3 -m unittest discover -s tests -v
 """
 
+import contextlib
 import datetime as dt
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -59,6 +61,112 @@ class FitTests(unittest.TestCase):
         laps = ma.fit_laps(run_messages(), "+07:00")
         self.assertEqual(laps, [{"lap": 1, "start": "2026-09-30T18:20:41+07:00", "total_distance": 1000.0,
                                  "avg_heart_rate": 140, "intensity": "active"}])
+
+
+SYS = ma.PATIENT_SYSTEM
+
+
+def patient_row(pid, user, name):
+    return {"id": pid, "identifier": [{"system": SYS, "value": user}], "name": [{"text": name}]}
+
+
+class WhoseData(unittest.TestCase):
+    """One server may hold several Garmin accounts: a made-up Medplum answers, nothing is called."""
+
+    def serve(self, rows):
+        self.asked = []
+        saved = ma.graphql, ma._patients, dict(ma.ENV)
+
+        def restore():
+            ma.graphql, ma._patients = saved[0], saved[1]
+            ma.ENV.clear()
+            ma.ENV.update(saved[2])
+        self.addCleanup(restore)
+
+        def graphql(query, variables=None):
+            self.asked.append((query, variables))
+            return {"data": {"PatientList": rows, "ObservationList": []}}
+        ma.graphql, ma._patients = graphql, None
+        ma.ENV.pop("GARMIN_PATIENT", None)
+
+    def refused(self, call):
+        with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()) as err:
+            call()
+        self.assertEqual(stop.exception.code, 2)
+        return err.getvalue()
+
+    def test_one_account_needs_no_name(self):
+        self.serve([patient_row("p1", "42", "Me")])
+        self.assertEqual(ma.subject(), "Patient/p1")
+        self.assertEqual(ma.key("2026-01-02/steps"), "42/2026-01-02/steps")
+
+    def test_several_accounts_and_none_named_is_refused(self):
+        self.serve([patient_row("p1", "42", "Me"), patient_row("p2", "43", "Lan")])
+        said = self.refused(ma.subject)
+        self.assertIn("--patient", said)
+        self.assertIn("p1", said)
+        self.assertIn("p2", said)
+
+    def test_the_named_account_is_used_by_patient_id_or_garmin_user_id(self):
+        self.serve([patient_row("p1", "42", "Me"), patient_row("p2", "43", "Lan")])
+        ma.ENV["GARMIN_PATIENT"] = "p2"
+        self.assertEqual((ma.subject(), ma.key("x")), ("Patient/p2", "43/x"))
+        ma.ENV["GARMIN_PATIENT"] = "42"
+        self.assertEqual(ma.subject(), "Patient/p1")
+        ma.ENV["GARMIN_PATIENT"] = "Patient/p2"
+        self.assertEqual(ma.subject(), "Patient/p2")
+
+    def test_a_name_that_is_nobody_here_is_refused_not_guessed(self):
+        self.serve([patient_row("p1", "42", "Me")])
+        ma.ENV["GARMIN_PATIENT"] = "p9"
+        self.assertIn("no Garmin Patient", self.refused(ma.subject))
+
+    def test_a_patient_of_another_source_is_not_an_account(self):
+        other = {"id": "h1", "identifier": [{"system": "https://example.org/hka-user", "value": "u_x"}]}
+        self.serve([patient_row("p1", "42", "Me"), other])
+        self.assertEqual(ma.subject(), "Patient/p1")
+
+    def test_the_workout_list_is_one_persons(self):
+        self.serve([patient_row("p1", "42", "Me"), patient_row("p2", "43", "Lan")])
+        ma.ENV["GARMIN_PATIENT"] = "p2"
+        ma.list_workouts()
+        query, variables = self.asked[-1]
+        self.assertIn("subject: $s", query)
+        self.assertEqual(variables["s"], "Patient/p2")
+
+    def test_a_query_that_lists_across_accounts_is_found(self):
+        for query in ('{ ObservationList(code: "x", _count: 5) { id } }',
+                      "{ ObservationList { id } }",
+                      '{ DocumentReferenceList(_sort: "-date") { id } }',
+                      '{ ObservationConnection(code: "x") { count } }',
+                      '{ a: ObservationList(subject: "Patient/p1") { id } b: ObservationList(code: "x") { id } }'):
+            self.assertIsNotNone(ma.unscoped_query(query), query)
+        for query in ('{ ObservationList(subject: "Patient/p1", code: "x") { id } }',
+                      'query($s: String) { ObservationList(code: "x", subject: $s) { id } }',
+                      '{ DeviceList(patient: "Patient/p1") { id } }',
+                      '{ ObservationList(identifier: "sys|42/2026-01-02/steps") { id } }',
+                      '{ PatientList { id } }', '{ CodeSystemList(url: "u") { version } }',
+                      '{ Observation(id: "o1") { id } }'):
+            self.assertIsNone(ma.unscoped_query(query), query)
+
+    def test_the_graphql_command_refuses_it_only_with_several_accounts(self):
+        query = '{ ObservationList(code: "x") { id } }'
+        self.serve([patient_row("p1", "42", "Me")])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ma.main(["graphql", query]), 0)
+        self.serve([patient_row("p1", "42", "Me"), patient_row("p2", "43", "Lan")])
+        said = self.refused(lambda: ma.main(["graphql", query]))
+        self.assertIn("subject", said)
+        self.assertNotIn(query, [q for q, _ in self.asked])          # it never reached the server
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ma.main(["graphql", '{ ObservationList(subject: "Patient/p2", code: "x") { id } }']), 0)
+
+    def test_patient_is_an_option_before_any_command(self):
+        self.serve([patient_row("p1", "42", "Me"), patient_row("p2", "43", "Lan")])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(ma.main(["--patient", "p2", "fit", "list"]), 0)
+        self.assertEqual(self.asked[-1][1]["s"], "Patient/p2")
+        self.assertEqual(out.getvalue().strip(), "[]")
 
 
 if __name__ == "__main__":

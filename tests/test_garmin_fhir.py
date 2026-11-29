@@ -27,10 +27,10 @@ def write(path: Path, obj) -> None:
         path.write_bytes(obj)
 
 
-def make_day(root: Path, hr_values=None) -> None:
+def make_day(root: Path, hr_values=None, user=42, activity=555) -> None:
     d = root / "days" / DAY[:4] / DAY
     write(d / "daily_summary.json", {"data": [{
-        "calendarDate": DAY, "userProfilePk": 42,
+        "calendarDate": DAY, "userProfilePk": user,
         "wellnessChronology": {"startTimestampGmt": "2026-01-01T17:00:00.0", "startTimestampLocal": "2026-01-02T00:00:00.0",
                                "endTimestampGmt": "2026-01-02T17:00:00.0", "endTimestampLocal": "2026-01-03T00:00:00.0"},
         "movement": {"steps": {"value": 8000, "goal": 7000, "distanceInMeters": 6000.0},
@@ -42,7 +42,7 @@ def make_day(root: Path, hr_values=None) -> None:
         "respiration": {"avgValue": 14, "minValue": 9, "maxValue": 20},
     }]})
     write(d / "heart_rate.json", {
-        "calendarDate": DAY, "userProfilePK": 42, "restingHeartRate": 55, "minHeartRate": 50, "maxHeartRate": 150,
+        "calendarDate": DAY, "userProfilePK": user, "restingHeartRate": 55, "minHeartRate": 50, "maxHeartRate": 150,
         "startTimestampGMT": "2026-01-01T17:00:00.0", "startTimestampLocal": "2026-01-02T00:00:00.0",
         "endTimestampGMT": "2026-01-02T17:00:00.0",
         "heartRateValueDescriptors": [{"key": "timestamp", "index": 0}, {"key": "heartrate", "index": 1}],
@@ -50,7 +50,7 @@ def make_day(root: Path, hr_values=None) -> None:
         [[T0, 60], [T0 + 120000, None], [T0 + 480000, 64]],     # null, then two missing slots
     })
     write(d / "sleep.json", {
-        "calendarDate": DAY, "userProfilePK": 42, "sleepTimeSeconds": 25200, "deepSleepSeconds": 3600,
+        "calendarDate": DAY, "userProfilePK": user, "sleepTimeSeconds": 25200, "deepSleepSeconds": 3600,
         "lightSleepSeconds": 18000, "remSleepSeconds": 3600, "awakeSleepSeconds": None,
         "sleepStartTimestampGMT": T0 - 2 * H, "sleepStartTimestampLocal": T0 - 2 * H + 7 * H, "sleepEndTimestampGMT": T0 + 5 * H,
         "sleepScores": {"overall": {"value": 80, "qualifierKey": "GOOD"}},
@@ -68,12 +68,12 @@ def make_day(root: Path, hr_values=None) -> None:
     write(d / "weight.json", {"dailyWeightSummaries": [{"allWeightMetrics": [
         {"samplePk": 99, "weight": 70500.0, "timestampGMT": T0 + H, "date": T0 + 8 * H, "sourceType": "MANUAL"}]}]})
     write(d / "activities.json", [{
-        "activityId": 555, "ownerId": 42, "activityType": {"typeKey": "running"},
+        "activityId": activity, "ownerId": user, "activityType": {"typeKey": "running"},
         "startTimeGMT": "2026-01-02 10:00:00", "startTimeLocal": "2026-01-02 17:00:00", "endTimeGMT": "2026-01-02 10:30:00",
         "duration": 1800.0, "distance": 5000.0, "averageHR": 150.0, "hrTimeInZone_3": 600.0,
     }])
-    write(d / "activities/555/detail.json", {"summaryDTO": {"directWorkoutFeel": 50}, "metadataDTO": {"uploadedDate": "2026-01-02T10:40:00.0"}})
-    write(d / "activities/555/original.zip", b"PK\x03\x04zip")
+    write(d / f"activities/{activity}/detail.json", {"summaryDTO": {"directWorkoutFeel": 50}, "metadataDTO": {"uploadedDate": "2026-01-02T10:40:00.0"}})
+    write(d / f"activities/{activity}/original.zip", b"PK\x03\x04zip")
     write(d / "profile_settings.json", {"timeZone": "Asia/Bangkok"})
     write(root / "manifest.json", {"schema_version": 1, "days": {
         DAY: {"status": "final", "path": f"days/{DAY[:4]}/{DAY}", "fetched_at": "2026-01-05T00:00:00Z"}}})
@@ -103,37 +103,37 @@ class MapTests(unittest.TestCase):
         self.assertEqual(self.run_map(), 0)
         r = self.resources()
 
-        steps = r[f"{DAY}/steps"]
+        steps = r[f"42/{DAY}/steps"]
         self.assertEqual(steps["valueQuantity"], {"value": 8000, "unit": "/d", "system": gf.UCUM, "code": "/d"})
         self.assertEqual(steps["effectivePeriod"], {"start": "2026-01-02T00:00:00+07:00", "end": "2026-01-03T00:00:00+07:00"})
         self.assertEqual(steps["component"][0]["code"]["coding"][0]["code"], "step-goal")
         self.assertTrue(steps["subject"]["reference"].endswith("/identifier/garmin-user|42"))
-        self.assertTrue(steps["device"]["reference"].endswith("/identifier/garmin-device|7"))
+        self.assertTrue(steps["device"]["reference"].endswith("/identifier/garmin-device|42/7"))
 
         # Absent values produce nothing: no floors-down, no SpO2, no awake component.
-        self.assertNotIn(f"{DAY}/floors-down", r)
-        self.assertNotIn(f"{DAY}/spo2-avg", r)
-        sleep = r[f"{DAY}/sleep"]
+        self.assertNotIn(f"42/{DAY}/floors-down", r)
+        self.assertNotIn(f"42/{DAY}/spo2-avg", r)
+        sleep = r[f"42/{DAY}/sleep"]
         self.assertNotIn("93828-2", [c["code"]["coding"][0]["code"] for c in sleep["component"]])
         self.assertEqual(sleep["valueQuantity"]["value"], 420)
         self.assertEqual(sleep["effectivePeriod"]["start"], "2026-01-01T22:00:00+07:00")
 
-        hr = r[f"{DAY}/hr-samples"]["valueSampledData"]
+        hr = r[f"42/{DAY}/hr-samples"]["valueSampledData"]
         self.assertEqual((hr["period"], hr["data"]), (120000, "60 E E E 64"))
 
-        stress = r[f"{DAY}/stress"]
+        stress = r[f"42/{DAY}/stress"]
         texts = [c.get("valueCodeableConcept", {}).get("text") for c in stress["component"]]
         self.assertIn("balanced", texts)
         rest = [c for c in stress["component"] if c["code"]["coding"][0]["code"] == "stress-rest-duration"][0]
         self.assertEqual(rest["valueQuantity"]["value"], 10)
 
-        self.assertEqual(sum(1 for k in r if k.startswith("body-battery/")), 2)   # repeated point kept once
-        bb = r[f"body-battery/{T0 + 7 * H + 123000}"]
+        self.assertEqual(sum(1 for k in r if k.startswith("42/body-battery/")), 2)   # repeated point kept once
+        bb = r[f"42/body-battery/{T0 + 7 * H + 123000}"]
         self.assertEqual(bb["effectiveDateTime"], "2026-01-02T07:02:03+07:00")
-        event = r[f"body-battery-event/{T0 - 2 * H}"]
+        event = r[f"42/body-battery-event/{T0 - 2 * H}"]
         self.assertEqual(event["effectivePeriod"]["end"], "2026-01-02T05:00:00+07:00")
 
-        weight = r["weight/99"]
+        weight = r["42/weight/99"]
         self.assertEqual((weight["valueQuantity"]["value"], weight["valueQuantity"]["unit"]), (70.5, "kg"))
         self.assertEqual(weight["effectiveDateTime"], "2026-01-02T01:00:00+07:00")
 
@@ -151,6 +151,36 @@ class MapTests(unittest.TestCase):
         self.assertEqual(shared[0]["name"][0], {"use": "usual", "text": "Test Middle Person", "family": "Person",
                                                 "given": ["Test", "Middle"]})
         self.assertEqual(shared[1]["resourceType"], "Device")
+        self.assertEqual(shared[1]["identifier"][0]["value"], "42/7")
+
+    def test_two_accounts_never_share_an_identifier(self):
+        """One server may hold several accounts: the same day, reading time and watch in two of them must
+        not be one resource (the loader upserts by identifier, so one would overwrite the other)."""
+        make_day(self.root)
+        self.run_map()
+        mine = set(self.resources())
+        mine |= {json.loads(line)["identifier"][0]["value"]
+                 for line in (self.root / "fhir/shared.ndjson").read_text().splitlines()[1:]}
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        make_day(Path(other.name), user=43, activity=556)
+        os.environ["GARMIN_ARCHIVE_DIR"] = other.name
+        self.assertEqual(self.run_map(), 0)
+        root = Path(other.name)
+        theirs = {json.loads(line)["identifier"][0]["value"]
+                  for line in (root / "fhir/days/2026" / f"{DAY}.ndjson").read_text().splitlines()}
+        theirs |= {json.loads(line)["identifier"][0]["value"]
+                   for line in (root / "fhir/shared.ndjson").read_text().splitlines()[1:]}
+        self.assertIn(f"43/{DAY}/steps", theirs)
+        self.assertIn("43/7", theirs)                    # the same watch, handed down
+        self.assertEqual(mine & theirs, set())
+
+    def test_a_workout_keeps_garmins_own_id(self):
+        make_day(self.root)
+        self.run_map()
+        r = self.resources()
+        self.assertIn("activity/555", r)                 # Garmin's activity ids are unique across accounts
+        self.assertIn("activity/555/original", r)
 
     def test_unchanged_days_are_skipped_and_changed_days_remapped(self):
         make_day(self.root)
@@ -178,8 +208,8 @@ class MapTests(unittest.TestCase):
         (d / "daily_summary.json").write_text(json.dumps(ds))
         self.assertEqual(self.run_map(), 0)
         r = self.resources()
-        self.assertEqual((r[f"{DAY}/hr-min"]["valueQuantity"]["value"], r[f"{DAY}/hr-max"]["valueQuantity"]["value"]), (49, 171))
-        self.assertNotIn(f"{DAY}/hr-samples", r)
+        self.assertEqual((r[f"42/{DAY}/hr-min"]["valueQuantity"]["value"], r[f"42/{DAY}/hr-max"]["valueQuantity"]["value"]), (49, 171))
+        self.assertNotIn(f"42/{DAY}/hr-samples", r)
 
     def test_hrv_without_sleep_fields_uses_hrv_window(self):
         make_day(self.root)
@@ -189,7 +219,7 @@ class MapTests(unittest.TestCase):
             "startTimestampGMT": "2026-01-01T17:07:01.0", "startTimestampLocal": "2026-01-02T00:07:01.0",
             "endTimestampGMT": "2026-01-01T23:24:28.0", "hrvReadings": []}))
         self.assertEqual(self.run_map(), 0)
-        hrv = self.resources()[f"{DAY}/hrv-night"]
+        hrv = self.resources()[f"42/{DAY}/hrv-night"]
         self.assertEqual(hrv["valueQuantity"]["value"], 51)
         self.assertEqual(hrv["effectivePeriod"]["start"], "2026-01-02T00:07:01+07:00")
         fm = json.loads((self.root / "fhir/manifest.json").read_text())
@@ -201,7 +231,7 @@ class MapTests(unittest.TestCase):
         (d / "hrv.json").write_text(json.dumps({"hrvSummary": {"calendarDate": DAY, "lastNightAvg": None, "status": "BALANCED"},
                                                 "startTimestampGMT": "2026-01-01T23:13:24.0", "endTimestampGMT": "2026-01-01T23:13:26.0"}))
         self.assertEqual(self.run_map(), 0)
-        self.assertNotIn(f"{DAY}/hrv-night", self.resources())
+        self.assertNotIn(f"42/{DAY}/hrv-night", self.resources())
         fm = json.loads((self.root / "fhir/manifest.json").read_text())
         self.assertEqual(fm["days"][DAY]["warnings"], [])
 

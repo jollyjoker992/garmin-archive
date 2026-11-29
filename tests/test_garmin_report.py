@@ -124,6 +124,19 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(missing, [])
         self.assertEqual(gr.Labels("vi").date(dt.date(2026, 11, 11), "long_day"), "Thứ Tư, 11/11/2026")
 
+    def test_a_days_observations_are_asked_for_and_read_back_by_the_accounts_own_keys(self):
+        asked = []
+        saved = gr.ma.graphql, gr.ma._patients
+        self.addCleanup(lambda: (setattr(gr.ma, "graphql", saved[0]), setattr(gr.ma, "_patients", saved[1])))
+
+        def graphql(query, variables=None):
+            asked.append(variables)
+            return {"data": {"ObservationList": [{"identifier": [{"value": "42/2026-01-02/steps"}]}]}}
+        gr.ma.graphql, gr.ma._patients = graphql, [{"id": "p1", "user": "42", "name": "Me"}]
+        out = gr.observations_by_key(["2026-01-02/steps"])
+        self.assertEqual(asked[0]["i"], f"{gr.ma.OBS_SYSTEM}|42/2026-01-02/steps")
+        self.assertEqual(list(out), ["2026-01-02/steps"])
+
     def test_narrative_is_required_and_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "n.json"

@@ -13,6 +13,8 @@ an agent from computed facts, never invented by this script:
 
 Period options for wellness: --week YYYY-Www | --month YYYY-MM | --from YYYY-MM-DD --to YYYY-MM-DD.
 Activity option: --route adds the GPS route shape (off by default: it shows where you live and run).
+Several people with Garmin data on one server: --patient <Patient id or Garmin user id> says whose report
+(python3 tools/medplum_agent.py patients lists them); without it the report is refused, never mixed.
 
 narrative.json:
   {"language": "en",                       optional; built in: en, vi
@@ -116,15 +118,21 @@ OBS_FIELDS = ("identifier { value } effectivePeriod { start end } effectiveDateT
 
 
 def observations_by_key(keys: list[str]) -> dict[str, dict]:
-    """Observations by their identifier value ('2026-11-09/steps'), fetched in batches."""
+    """Observations of the report's account by their key ('2026-11-09/steps'), fetched in batches. On the
+    server the identifier value is '<Garmin user id>/<key>' (ma.key)."""
     out = {}
     for i in range(0, len(keys), 60):
-        batch = ",".join(f"{ma.OBS_SYSTEM}|{k}" for k in keys[i:i + 60])
+        batch = ",".join(f"{ma.OBS_SYSTEM}|{ma.key(k)}" for k in keys[i:i + 60])
         res = ma.graphql('query($i: String) { ObservationList(identifier: $i, _count: 1000) { %s } }' % OBS_FIELDS,
                          {"i": batch})
         for o in res["data"]["ObservationList"]:
-            out[o["identifier"][0]["value"]] = o
+            out[own_key(o)] = o
     return out
+
+
+def own_key(obs: dict) -> str:
+    """An Observation's key without its account: '<user>/2026-11-09/steps' -> '2026-11-09/steps'."""
+    return obs["identifier"][0]["value"].removeprefix(ma.key(""))
 
 
 def value(obs: dict | None):
@@ -376,7 +384,8 @@ def without_partial_today(days: list[dict], today: dt.date) -> list[dict]:
 
 def account_offset() -> str:
     """The account's UTC offset, from the most recent daily Observation."""
-    res = ma.graphql('{ ObservationList(code: "http://loinc.org|41950-7", _sort: "-date", _count: 1) { effectivePeriod { start } } }')
+    res = ma.graphql('query($s: String) { ObservationList(subject: $s, code: "http://loinc.org|41950-7", _sort: "-date", '
+                     '_count: 1) { effectivePeriod { start } } }', {"s": ma.subject()})
     obs = res["data"]["ObservationList"]
     return obs[0]["effectivePeriod"]["start"][19:] if obs else "+00:00"
 
@@ -481,8 +490,9 @@ def sampled_points(obs: dict | None) -> list[tuple[dt.datetime, float]]:
 
 
 def observations_between(code: str, start: str, end: str, fields: str) -> list[dict]:
-    res = ma.graphql('query($c: String, $f: String) { ObservationList(code: $c, _filter: $f, _sort: "date", _count: 1000) { %s } }'
-                     % fields, {"c": code, "f": f"date ge {start} and date lt {end}"})
+    res = ma.graphql('query($c: String, $f: String, $s: String) { ObservationList(subject: $s, code: $c, _filter: $f, '
+                     '_sort: "date", _count: 1000) { %s } }'
+                     % fields, {"c": code, "f": f"date ge {start} and date lt {end}", "s": ma.subject()})
     return res["data"]["ObservationList"]
 
 
@@ -504,9 +514,9 @@ def day_facts(day: dt.date) -> tuple[dict, dict]:
     obs = observations_by_key([f"{d}/{k}" for k in DAY_KEYS] + [f"{d}/sleep-score"])
     series_obs = {}
     res = ma.graphql('query($i: String) { ObservationList(identifier: $i) { %s } }' % SAMPLED_FIELDS,
-                     {"i": ",".join(f"{ma.OBS_SYSTEM}|{d}/{k}" for k in SAMPLED_KEYS)})
+                     {"i": ",".join(f"{ma.OBS_SYSTEM}|{ma.key(f'{d}/{k}')}" for k in SAMPLED_KEYS)})
     for o in res["data"]["ObservationList"]:
-        series_obs[o["identifier"][0]["value"].split("/", 1)[1]] = o
+        series_obs[own_key(o).split("/", 1)[1]] = o
     g = lambda k: obs.get(f"{d}/{k}")
     sleep, score, hrv, bb, stress, steps = g("sleep"), g("sleep-score"), g("hrv-night"), g("body-battery"), g("stress"), g("steps")
     sc, scs, hc, bc, stc, stp = comps(sleep or {}), comps(score or {}), comps(hrv or {}), comps(bb or {}), comps(stress or {}), comps(steps or {})
@@ -1596,6 +1606,8 @@ def main(argv: list[str]) -> int:
         g = s.add_mutually_exclusive_group(required=True)
         g.add_argument("--facts", metavar="FILE", help="write the computed facts as JSON (step 1)")
         g.add_argument("--narrative", metavar="FILE", help="render the PDF with this narrative (step 2)")
+        s.add_argument("--patient", metavar="ID", help="whose report, when several people have Garmin data on the "
+                       "server: a Patient id or a Garmin user id (medplum_agent.py patients); or GARMIN_PATIENT")
         s.add_argument("--out", help="PDF path (default: data/reports/...)")
         s.add_argument("--font", help="TrueType font for the report language (default: DejaVu Sans from matplotlib)")
         s.add_argument("--font-bold", help="bold TrueType font (default: the bold DejaVu Sans, or --font)")
@@ -1606,6 +1618,8 @@ def main(argv: list[str]) -> int:
     if args.kind == "labels":
         print(json.dumps(Labels(args.lang).table, indent=1, ensure_ascii=False))
         return 0
+    if args.patient:
+        ma.ENV["GARMIN_PATIENT"] = args.patient
     if args.kind == "wellness" and args.start and args.end and args.start == args.end and not (args.week or args.month):
         args.kind, args.date = "day", args.start            # a one-day range is a daily report
     if args.kind == "activity":

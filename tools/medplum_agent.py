@@ -8,11 +8,17 @@ repository's .env), whose access policy allows reading and searching only.
     python3 tools/medplum_agent.py headers            print {"Authorization": "Bearer ..."} (MCP headersHelper)
     python3 tools/medplum_agent.py graphql QUERY      run a GraphQL query, print the JSON result
     python3 tools/medplum_agent.py graphql @file.graphql [--vars '{"from": "..."}']
+    python3 tools/medplum_agent.py patients           whose Garmin data is here: Patient id, Garmin user id, name
     python3 tools/medplum_agent.py codes [TEXT]       list garmin-metrics codes (unit, definition), optionally filtered
     python3 tools/medplum_agent.py fit list [--from ISO] [--to ISO]          workouts and whether a FIT file exists
     python3 tools/medplum_agent.py fit records ACTIVITY [--format csv|json] [--every N] [--no-gps] [--out FILE]
     python3 tools/medplum_agent.py fit laps ACTIVITY                        per-lap figures from the FIT file
     python3 tools/medplum_agent.py fit messages ACTIVITY                    what the FIT file contains (message counts)
+
+One server may hold several Garmin accounts. With one, nothing changes. With several, name the person:
+`--patient <Patient id or Garmin user id>` before the command (or GARMIN_PATIENT) for `fit list`, and
+`subject: "Patient/<id>"` in a `graphql` query that lists Observations, DocumentReferences or Devices; a
+query that names nobody is refused, never answered with everyone's records mixed.
 
 The fit commands download the workout's FIT archive from Medplum (Binary,
 read-only client), cache the .fit in data/.fit-cache/ (mode 600) and decode it
@@ -100,6 +106,69 @@ def graphql(query: str, variables: dict | None = None) -> dict:
         fail(f"GraphQL request failed: HTTP {exc.code} {exc.read()[:500]!r}")
 
 
+# --------------------------------------------------------------------------
+# Whose data: one server may hold several Garmin accounts
+# --------------------------------------------------------------------------
+
+PATIENT_SYSTEM = GM_SYSTEM.replace("/CodeSystem/garmin-metrics", "/identifier/garmin-user")
+OWNED = ("Observation", "DocumentReference", "Device")      # what belongs to one account
+_patients: list[dict] | None = None
+
+
+def patients() -> list[dict]:
+    """The Garmin accounts this client can see: [{"id": Patient id, "user": Garmin user id, "name"}]."""
+    global _patients
+    if _patients is None:
+        rows = graphql("{ PatientList(_count: 100) { id identifier { system value } name { text } } }")
+        _patients = []
+        for row in (rows.get("data") or {}).get("PatientList") or []:
+            user = next((i.get("value") for i in row.get("identifier") or [] if i.get("system") == PATIENT_SYSTEM), None)
+            if user:
+                _patients.append({"id": row["id"], "user": user,
+                                  "name": ((row.get("name") or [{}])[0] or {}).get("text")})
+    return _patients
+
+
+def patient() -> dict:
+    """The account every command of this run is about: the only one there is, or the one named with
+    --patient / GARMIN_PATIENT (a Patient id or a Garmin user id). Several and none named: refused, so one
+    person's numbers are never answered with another's or with both mixed."""
+    rows, chosen = patients(), (ENV.get("GARMIN_PATIENT") or "").removeprefix("Patient/")
+    if chosen:
+        for row in rows:
+            if chosen in (row["id"], row["user"]):
+                return row
+        fail(f"no Garmin Patient {chosen!r} here; there is: {choices(rows)}")
+    if len(rows) == 1:
+        return rows[0]
+    if not rows:
+        fail("no Garmin Patient on the server yet (run 'garmin_fhir.py map' and 'load')")
+    fail(f"several people have Garmin data here; say whose with --patient <id>: {choices(rows)}")
+
+
+def choices(rows: list[dict]) -> str:
+    return ", ".join(f"{r['id']} ({r['name'] or 'Garmin user ' + r['user']})" for r in rows) or "none"
+
+
+def subject() -> str:
+    return f"Patient/{patient()['id']}"
+
+
+def key(value: str) -> str:
+    """The identifier value of a day's resource of this account ('2026-11-09/steps' -> '<user>/2026-11-09/steps')."""
+    return f"{patient()['user']}/{value}"
+
+
+def unscoped_query(query: str) -> str | None:
+    """What a hand-written query lists across accounts, if anything: a list or connection of something an
+    account owns with none of `subject:`, `patient:`, `identifier:` or `_id:` among its arguments."""
+    import re
+    for match in re.finditer(r"\b(%s)(List|Connection)\b\s*(\(([^)]*)\))?" % "|".join(OWNED), query):
+        if not re.search(r"\b(subject|patient|identifier|_id)\s*:", match.group(4) or ""):
+            return match.group(1) + match.group(2)
+    return None
+
+
 def codes(text: str | None) -> list[dict]:
     result = graphql('query($url: String) { CodeSystemList(url: $url) { version concept { code display '
                      'concept { code display definition property { code valueString } } } } }', {"url": GM_SYSTEM})
@@ -132,12 +201,12 @@ FIT_SDK_HINT = ("the FIT decoder is Garmin's official SDK, an optional dependenc
 
 def list_workouts(start: str | None = None, end: str | None = None) -> list[dict]:
     flt = " and ".join(f"date {op} {v}" for op, v in (("ge", start), ("lt", end)) if v)
-    query = ('query($f: String) { ObservationList(code: "http://loinc.org|55411-3", _filter: $f, _sort: "-date", '
-             '_count: 1000) { identifier { value } effectivePeriod { start end } valueQuantity { value } '
+    query = ('query($f: String, $s: String) { ObservationList(subject: $s, code: "http://loinc.org|55411-3", '
+             '_filter: $f, _sort: "-date", _count: 1000) { identifier { value } effectivePeriod { start end } valueQuantity { value } '
              'component { code { coding { code } } valueQuantity { value } valueCodeableConcept { text } } '
              'derivedFrom { reference } } }')
     out = []
-    for o in graphql(query, {"f": flt or None})["data"]["ObservationList"]:
+    for o in graphql(query, {"f": flt or None, "s": subject()})["data"]["ObservationList"]:
         c = {x["code"]["coding"][0]["code"]: (x.get("valueQuantity") or {}).get("value")
              or (x.get("valueCodeableConcept") or {}).get("text") for x in o.get("component") or []}
         out.append({"activity": o["identifier"][0]["value"].split("/", 1)[1], "start": o["effectivePeriod"]["start"],
@@ -293,6 +362,14 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
+    if "--patient" in argv:
+        at = argv.index("--patient")
+        if at + 1 >= len(argv):
+            fail("--patient needs a Patient id or a Garmin user id")
+        ENV["GARMIN_PATIENT"] = argv[at + 1]
+        argv = argv[:at] + argv[at + 2:]
+    if not argv:
+        fail("a command is needed; see --help")
     cmd, rest = argv[0], argv[1:]
     if cmd == "token":
         print(token())
@@ -302,10 +379,16 @@ def main(argv: list[str]) -> int:
         if not rest:
             fail("graphql needs a query or @file")
         query = Path(rest[0][1:]).read_text() if rest[0].startswith("@") else rest[0]
+        listed = unscoped_query(query)
+        if listed and len(patients()) > 1:
+            fail(f"several people have Garmin data here and {listed} names none of them: add "
+                 f'subject: "Patient/<id>" to it (Device: patient: "Patient/<id>"). They are: {choices(patients())}')
         variables = json.loads(rest[rest.index("--vars") + 1]) if "--vars" in rest else None
         result = graphql(query, variables)
         print(json.dumps(result, indent=1, ensure_ascii=False))
         return 1 if result.get("errors") else 0
+    elif cmd == "patients":
+        print(json.dumps(patients(), indent=1, ensure_ascii=False))
     elif cmd == "codes":
         print(json.dumps(codes(rest[0] if rest else None), indent=1, ensure_ascii=False))
     elif cmd == "fit":

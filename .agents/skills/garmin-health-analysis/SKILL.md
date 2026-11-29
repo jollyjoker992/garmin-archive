@@ -28,6 +28,15 @@ client or the admin login to read data.
   `fhir-request` tool runs FHIR REST (`GET Observation?...`). Same data, same
   read-only client. Use it when you cannot run shell commands.
 
+**Several people on one server.** A server may hold more than one Garmin account
+(`python3 tools/medplum_agent.py patients` lists them: Patient id, name). With one, the
+queries below work as written. With several, every query that lists Observations or
+DocumentReferences names the person, `ObservationList(subject: "Patient/<id>", code: ...)`
+(REST: `&subject=Patient/<id>`), and the `fit list` command takes `--patient <id>` before
+the command. `medplum_agent.py graphql` refuses a query that names nobody rather than
+answer with two people's records mixed; never work around it by reading one result as
+the person's.
+
 ## 3. Rules that prevent wrong answers
 
 0. **Medplum is the only source.** Do not read, parse or unzip anything under

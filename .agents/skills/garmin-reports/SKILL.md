@@ -27,6 +27,10 @@ Data comes from the local Medplum with the read-only client (see the
 
 ## 1. Pick the subject and compute the facts
 
+If several people have Garmin data on the server (`python3 tools/medplum_agent.py patients`),
+add `--patient <Patient id>` to every `garmin_report.py` command below, and
+`--patient <id>` before `fit list`; without it the tool refuses instead of mixing them.
+
 **Activity:** find the activity id by date with
 `python3 tools/medplum_agent.py fit list --from 2026-09-01T00:00:00+07:00`
 (use the account's UTC offset; ask which one if several match).

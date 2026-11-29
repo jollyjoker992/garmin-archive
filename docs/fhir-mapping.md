@@ -1,4 +1,4 @@
-# FHIR mapping (version 0.1.2)
+# FHIR mapping (version 0.2.0)
 
 How the raw archive (`data/days/YYYY/YYYY-MM-DD/`) becomes FHIR R4 resources.
 This is the specification that `garmin_fhir.py map` implements. Nothing here
@@ -60,9 +60,20 @@ Files:
    workout's figures) are `component`s of one Observation.
 4. **Stable identifiers make loading idempotent.** Every resource carries an
    `identifier` with system `https://github.com/jollyjoker992/garmin-archive/fhir/identifier/<kind>`
-   and a value built from the date or Garmin ID (`2026-11-09/steps`,
-   `activity/12345678901`, `weight/<samplePk>`). The loader upserts by this
+   and a value built from the account and the date or Garmin ID
+   (`<userProfilePk>/2026-11-09/steps`, `<userProfilePk>/weight/<samplePk>`,
+   `activity/12345678901`). The loader upserts by this
    identifier, so re-mapping a day replaces its resources instead of adding copies.
+   The account is part of the value because one server may hold several
+   accounts (one data folder each): a day, a reading's timestamp or a watch
+   handed down means something only inside one account, and without it two
+   accounts would overwrite each other's resources. A workout keeps
+   `activity/<id>`: Garmin's activity ids are unique across accounts. In the
+   tables below a key is written without the account.
+   Before 0.2.0 the value had no account in it. Mapping 0.2.0 maps every day
+   again; the next `load` writes the resources under their new identifiers and
+   deletes the old ones (step 4 of "Loading"), so their ids on the server
+   change once. Workouts and their Binaries stay as they are.
 5. **Times carry the offset.** Garmin gives GMT without a zone
    (`2026-11-09T16:34:06.0`), local time without a zone, epoch milliseconds, or
    `YYYY-MM-DD HH:MM:SS`. The mapper converts all of them to ISO 8601 with the
@@ -137,7 +148,7 @@ CodeSystem/$lookup?system=https://github.com/jollyjoker992/garmin-archive/fhir/C
 | Resource | One per | Identifier value | Notes |
 |---|---|---|---|
 | `Patient` | account | Garmin `userProfilePk` | Name from `GARMIN_FHIR_PATIENT_NAME` (last word = family name). No photo. |
-| `Device` | watch | Garmin `deviceId` | Manufacturer Garmin. Observations reference it when the day has exactly one device. The model name is not set (mapping 0.1.x). |
+| `Device` | watch and account | `<userProfilePk>/<deviceId>` | Manufacturer Garmin. Observations reference it when the day has exactly one device. The model name is not set (mapping 0.1.x). |
 | `Observation` | metric × day / sleep / workout / weigh-in | see tables | `subject` = Patient, `device` = Device. |
 | `Binary` | workout | `activity/<id>/original` | The `original.zip` bytes. |
 | `DocumentReference` | workout | `activity/<id>/original` | Points at the Binary. `contentType` `application/zip` (FIT has no registered MIME type). |
@@ -152,7 +163,7 @@ Physical Activity IG profiles add constraints the mapper does not check yet.
 ## Daily Observations
 
 `effectivePeriod` is the local calendar day, 00:00 to 24:00 with offset.
-Identifier value: `<date>/<key>`.
+Identifier value: `<userProfilePk>/<date>/<key>`.
 
 | Key | Code | Unit | Source | Components |
 |---|---|---|---|---|
@@ -189,6 +200,8 @@ The sleep belongs to the day it ends on. Source: `sleep.json`.
 | `hrv-readings` | `hrv-rmssd-readings`, `valueSampledData` | `ms` | `hrv` hrvReadings | |
 
 ## Event Observations
+
+Identifier value: `<userProfilePk>/<key>`.
 
 | Key | Code | Time | Source | Components |
 |---|---|---|---|---|
