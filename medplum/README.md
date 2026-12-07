@@ -49,7 +49,7 @@ curl -s http://localhost:8103/oauth2/token \
 - `/healthcheck` reports `5.2.17-4e75ed3`, Postgres and Redis up.
 - Terminology: `CodeSystem/$lookup` returns a garmin-metrics code's display,
   definition and unit; `$validate-code` rejects an unknown code; `ValueSet/$expand`
-  returns all 101 codes.
+  returns all 104 codes.
 - The agent client can search and read, and gets HTTP 403 on any write, both
   over the FHIR API and through the MCP `fhir-request` tool.
 - A transaction of conditional updates (`PUT Observation?identifier=...`) with

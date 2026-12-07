@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MANIFEST_SCHEMA_VERSION = 1
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 USER_AGENT = f"garmin-archive/{VERSION}"
@@ -57,6 +57,7 @@ DAILY_ENDPOINTS: list[tuple[str, str]] = [
     ("hrv_summary", "/hrv-service/hrv/daily/{d}/{d}"),
     ("spo2", "/wellness-service/wellness/daily/spo2acclimation/{d}"),
     ("fitness_age", "/fitnessage-service/fitnessage/v2/{d}"),
+    ("vo2_max", "/metrics-service/metrics/maxmet/daily/{d}/{d}"),
     ("weight", "/weight-service/weight/range/{d}/{d}?includeAll=true"),
     ("weight_goals", "/goal-service/goal/user/effective/weightgoal/{d}/{d}"),
     ("food_logs", "/nutrition-service/food/logs/{d}"),

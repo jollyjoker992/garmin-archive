@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 import garmin_archive as ga
 
-MAPPING_VERSION = "0.2.0"
+MAPPING_VERSION = "0.3.0"
 REPO_DIR = Path(__file__).resolve().parent
 CODESYSTEM_FILE = REPO_DIR / "fhir" / "CodeSystem-garmin-metrics.json"
 DEFAULT_BASE = "https://github.com/jollyjoker992/garmin-archive/fhir"
@@ -69,6 +69,9 @@ LOINC = {
     "55426-1": ("Heart rate unspecified time maximum by Pedometer", "/min"),
     "55424-6": ("Calories burned in unspecified time Pedometer", "kcal"),
 }
+
+# The estimates of vo2_max.json (Garmin's MaxMetDTO) and the code each one is written with.
+VO2_MAX_SPORTS = (("generic", "vo2-max"), ("cycling", "vo2-max-cycling"), ("rowing", "vo2-max-rowing"))
 
 log = logging.getLogger("garmin-fhir")
 
@@ -313,6 +316,7 @@ class DayMapper:
         self._hrv()
         self._body_battery()
         self._weight_and_fitness_age()
+        self._vo2_max()
         self._workouts()
         seen: set[str] = set()
         for r in self.resources:
@@ -631,6 +635,31 @@ class DayMapper:
                              c("gm:vigorous-days-weekly-avg", num((comp.get("vigorousDaysAvg") or {}).get("value"))),
                              c("gm:vigorous-minutes-weekly-avg", num((comp.get("vigorousMinutesAvg") or {}).get("value"))),
                          ])
+
+    # -- VO2 max ----------------------------------------------------------------
+
+    def _vo2_max(self) -> None:
+        """Garmin's VO2 max estimates: one Observation per sport, on the day Garmin dates the estimate to.
+
+        An estimate dated to another day is not this day's (rule 9 of docs/fhir-mapping.md): it belongs
+        to that day's own file, and writing it here would count one estimate on two days."""
+        entries = self.load("vo2_max.json")
+        if not isinstance(entries, list):
+            return
+        found: dict[str, object] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            for sport, name in VO2_MAX_SPORTS:
+                estimate = entry.get(sport)
+                if not isinstance(estimate, dict) or estimate.get("calendarDate") not in (None, self.day):
+                    continue
+                precise = estimate.get("vo2MaxPreciseValue")
+                value = num(precise if precise is not None else estimate.get("vo2MaxValue"), 1)
+                if value is not None:
+                    found[name] = value
+        for name, value in found.items():
+            self.observation(self.key(name), f"gm:{name}", effective=self.day_period(), value=value)
 
     # -- workouts -------------------------------------------------------------
 

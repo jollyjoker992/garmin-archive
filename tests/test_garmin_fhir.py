@@ -153,6 +153,41 @@ class MapTests(unittest.TestCase):
         self.assertEqual(shared[1]["resourceType"], "Device")
         self.assertEqual(shared[1]["identifier"][0]["value"], "42/7")
 
+    def vo2_day(self, entries):
+        make_day(self.root)
+        write(self.root / "days" / DAY[:4] / DAY / "vo2_max.json", entries)
+        self.assertEqual(self.run_map(), 0)
+        return self.resources()
+
+    def test_vo2_max_is_one_observation_per_sport_on_its_day(self):
+        r = self.vo2_day([{"generic": {"calendarDate": DAY, "vo2MaxPreciseValue": 51.26, "vo2MaxValue": 51.0},
+                           "cycling": {"calendarDate": DAY, "vo2MaxPreciseValue": None, "vo2MaxValue": 48.0},
+                           "rowing": None}])
+        run = r[f"42/{DAY}/vo2-max"]
+        self.assertEqual(run["valueQuantity"], {"value": 51.3, "unit": "mL/kg/min", "system": gf.UCUM,
+                                                "code": "mL/kg/min"})
+        self.assertEqual(run["code"]["coding"], [{"system": f"{gf.DEFAULT_BASE}/CodeSystem/garmin-metrics",
+                                                  "code": "vo2-max", "display": "VO2 max, Garmin estimate"}])
+        self.assertEqual(run["effectivePeriod"], {"start": "2026-01-02T00:00:00+07:00", "end": "2026-01-03T00:00:00+07:00"})
+        self.assertEqual(r[f"42/{DAY}/vo2-max-cycling"]["valueQuantity"]["value"], 48)   # no precise value: the rounded one
+        self.assertNotIn(f"42/{DAY}/vo2-max-rowing", r)
+
+    def test_vo2_max_of_another_day_or_without_a_value_is_not_this_days(self):
+        """A day without a new estimate must stay without one, whatever Garmin answers for it: an estimate
+        dated to an earlier day is that day's, and a null is no estimate."""
+        for entries in ([], [{"generic": None, "cycling": None, "rowing": None}],
+                        [{"generic": {"calendarDate": "2026-01-01", "vo2MaxPreciseValue": 50.9, "vo2MaxValue": 51.0}}],
+                        [{"generic": {"calendarDate": DAY, "vo2MaxPreciseValue": None, "vo2MaxValue": None}}],
+                        {"message": "not a list"}, ["not an entry"]):
+            r = self.vo2_day(entries)
+            self.assertEqual([k for k in r if "vo2" in k], [], entries)
+            self.assertIn(f"42/{DAY}/steps", r)          # and the rest of the day is still mapped
+
+    def test_a_day_crawled_before_vo2_max_maps_as_before(self):
+        make_day(self.root)                                # no vo2_max.json at all
+        self.assertEqual(self.run_map(), 0)
+        self.assertEqual([k for k in self.resources() if "vo2" in k], [])
+
     def test_two_accounts_never_share_an_identifier(self):
         """One server may hold several accounts: the same day, reading time and watch in two of them must
         not be one resource (the loader upserts by identifier, so one would overwrite the other)."""
@@ -277,6 +312,17 @@ class HelperTests(unittest.TestCase):
     def test_codesystem_matches_mapping_version(self):
         cs = json.loads(gf.CODESYSTEM_FILE.read_text())
         self.assertEqual(cs["version"], gf.MAPPING_VERSION)
+
+    def test_valueset_lists_every_selectable_code_once(self):
+        cs = json.loads(gf.CODESYSTEM_FILE.read_text())
+        vs = json.loads((gf.CODESYSTEM_FILE.parent / "ValueSet-garmin-metrics.json").read_text())
+        selectable = [(c["code"], c["display"]) for group in cs["concept"] for c in group["concept"]]
+        listed = [(c["code"], c["display"]) for inc in vs["compose"]["include"] for c in inc["concept"]]
+        self.assertEqual(len(selectable), len({code for code, _ in selectable}))
+        self.assertEqual(sorted(listed), sorted(selectable))
+        self.assertEqual(vs["version"], gf.MAPPING_VERSION)
+        for name in ("vo2-max", "vo2-max-cycling", "vo2-max-rowing"):
+            self.assertIn(name, [code for code, _ in selectable])
 
 
 if __name__ == "__main__":

@@ -117,6 +117,9 @@ class RunTests(Base):
 
         day = Path(self.tmp.name) / "days/2026/2026-01-02"
         self.assertTrue((day / "sleep.json").is_file())
+        self.assertEqual(json.loads((day / "vo2_max.json").read_text()),
+                         {"path": "/metrics-service/metrics/maxmet/daily/2026-01-02/2026-01-02"})
+        self.assertEqual(days["2026-01-02"]["endpoints"]["vo2_max"]["file"], "vo2_max.json")
         self.assertTrue((day / "_day.json").is_file())
         self.assertEqual((day / "activities/77/original.zip").read_bytes(), b"PK\x03\x04fake-zip")
         self.assertFalse((day / "menstrual_cycle_summary.json").exists())  # 204: recorded, no file

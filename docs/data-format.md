@@ -53,6 +53,7 @@ folder with the same content as the local day folder.
 | `hrv_summary.json` | `/hrv-service/hrv/daily/{d}/{d}` | Nightly average, weekly average, baseline, status. |
 | `spo2.json` | `/wellness-service/wellness/daily/spo2acclimation/{d}` | SpO2 averages and samples. |
 | `fitness_age.json` | `/fitnessage-service/fitnessage/v2/{d}` | Fitness age and its components. |
+| `vo2_max.json` | `/metrics-service/metrics/maxmet/daily/{d}/{d}` | Garmin's VO2 max estimates dated to the day: a list of `{generic, cycling, rowing}`, each `null` or `{calendarDate, vo2MaxPreciseValue, vo2MaxValue}` in mL/kg/min. Crawled since tool version 1.1.0; a day crawled before has no such file. |
 | `weight.json` | `/weight-service/weight/range/{d}/{d}?includeAll=true` | Weigh-ins. |
 | `weight_goals.json` | `/goal-service/goal/user/effective/weightgoal/{d}/{d}` | Weight goal in effect. |
 | `food_logs.json` | `/nutrition-service/food/logs/{d}` | Logged meals. |

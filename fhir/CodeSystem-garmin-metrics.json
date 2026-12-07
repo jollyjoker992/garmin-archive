@@ -2,7 +2,7 @@
  "resourceType": "CodeSystem",
  "id": "garmin-metrics",
  "url": "https://github.com/jollyjoker992/garmin-archive/fhir/CodeSystem/garmin-metrics",
- "version": "0.2.0",
+ "version": "0.3.0",
  "name": "GarminMetrics",
  "title": "Garmin metrics without a standard code",
  "status": "draft",
@@ -1269,6 +1269,76 @@
       {
        "code": "garminField",
        "valueString": "fitness_age.json components.vigorousMinutesAvg.value"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "cardiorespiratory-fitness",
+   "display": "Cardiorespiratory fitness",
+   "definition": "Garmin's VO2 max estimates, one per kind of sport. Higher is better; Garmin updates an estimate only after an activity that qualifies, so most days have none.",
+   "property": [
+    {
+     "code": "notSelectable",
+     "valueBoolean": true
+    }
+   ],
+   "concept": [
+    {
+     "code": "vo2-max",
+     "display": "VO2 max, Garmin estimate",
+     "definition": "Garmin's estimate of maximal oxygen uptake per kilogram of body weight, from heart rate against pace in outdoor runs and walks (Garmin's general value). An estimate by the watch, not a measurement from an exercise test. Present only on a day Garmin updated it.",
+     "property": [
+      {
+       "code": "unit",
+       "valueString": "mL/kg/min"
+      },
+      {
+       "code": "valueType",
+       "valueString": "Quantity"
+      },
+      {
+       "code": "garminField",
+       "valueString": "vo2_max.json [].generic.vo2MaxPreciseValue, else vo2MaxValue"
+      }
+     ]
+    },
+    {
+     "code": "vo2-max-cycling",
+     "display": "VO2 max from cycling, Garmin estimate",
+     "definition": "Garmin's estimate of maximal oxygen uptake per kilogram of body weight, from heart rate against power in rides with a power meter. An estimate, not a measurement from an exercise test.",
+     "property": [
+      {
+       "code": "unit",
+       "valueString": "mL/kg/min"
+      },
+      {
+       "code": "valueType",
+       "valueString": "Quantity"
+      },
+      {
+       "code": "garminField",
+       "valueString": "vo2_max.json [].cycling.vo2MaxPreciseValue, else vo2MaxValue"
+      }
+     ]
+    },
+    {
+     "code": "vo2-max-rowing",
+     "display": "VO2 max from rowing, Garmin estimate",
+     "definition": "Garmin's estimate of maximal oxygen uptake per kilogram of body weight, from rowing activities. An estimate, not a measurement from an exercise test.",
+     "property": [
+      {
+       "code": "unit",
+       "valueString": "mL/kg/min"
+      },
+      {
+       "code": "valueType",
+       "valueString": "Quantity"
+      },
+      {
+       "code": "garminField",
+       "valueString": "vo2_max.json [].rowing.vo2MaxPreciseValue, else vo2MaxValue"
       }
      ]
     }

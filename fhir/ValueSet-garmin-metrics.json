@@ -2,7 +2,7 @@
  "resourceType": "ValueSet",
  "id": "garmin-metrics",
  "url": "https://github.com/jollyjoker992/garmin-archive/fhir/ValueSet/garmin-metrics",
- "version": "0.2.0",
+ "version": "0.3.0",
  "name": "GarminMetrics",
  "title": "All selectable Garmin metric codes",
  "status": "draft",
@@ -259,6 +259,18 @@
      {
       "code": "vigorous-minutes-weekly-avg",
       "display": "Vigorous minutes per week, 6-week average"
+     },
+     {
+      "code": "vo2-max",
+      "display": "VO2 max, Garmin estimate"
+     },
+     {
+      "code": "vo2-max-cycling",
+      "display": "VO2 max from cycling, Garmin estimate"
+     },
+     {
+      "code": "vo2-max-rowing",
+      "display": "VO2 max from rowing, Garmin estimate"
      },
      {
       "code": "workout-distance",

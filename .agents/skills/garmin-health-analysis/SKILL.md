@@ -94,6 +94,7 @@ One Observation per metric per day unless noted. `value` is `valueQuantity.value
 | HRV readings | `hrv-rmssd-readings`, `valueSampledData` | ms every 300 s | |
 | Weight / BMI | `29463-7` / `39156-5` (LOINC), `effectiveDateTime` | kg / kg/m2 | |
 | Fitness age | `fitness-age` | years | `fitness-age-achievable` |
+| VO2 max (Garmin's estimate) | `vo2-max` (runs and walks); `vo2-max-cycling`, `vo2-max-rowing` | mL/kg/min | Only on days Garmin updated it: take the latest on or before a date. None before the day the crawler began to fetch it. |
 | Workouts (totals; per-second detail: section 6) | `55411-3` (LOINC) Exercise duration, one per workout | min | `73985-4` type (text), `55425-3` avg HR, `55426-1` max HR, `55424-6` kcal, `workout-distance`, `workout-avg-speed`, `workout-avg-power`, `workout-aerobic-training-effect`, `workout-training-load`, `workout-hr-zone-N-time`, ... |
 
 Code systems: LOINC = `http://loinc.org`; custom =

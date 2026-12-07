@@ -1,4 +1,4 @@
-# FHIR mapping (version 0.2.0)
+# FHIR mapping (version 0.3.0)
 
 How the raw archive (`data/days/YYYY/YYYY-MM-DD/`) becomes FHIR R4 resources.
 This is the specification that `garmin_fhir.py map` implements. Nothing here
@@ -39,7 +39,7 @@ verified LOINC table, or a value whose unit differs from the code's unit.
 Files:
 
 - [`fhir/CodeSystem-garmin-metrics.json`](../fhir/CodeSystem-garmin-metrics.json):
-  101 codes, in 9 groups, for values with no correct LOINC code. Each code has a
+  104 codes, in 10 groups, for values with no correct LOINC code. Each code has a
   definition, its UCUM unit, its value type and its source field.
 - [`fhir/ValueSet-garmin-metrics.json`](../fhir/ValueSet-garmin-metrics.json):
   every selectable code in that CodeSystem.
@@ -186,6 +186,17 @@ Identifier value: `<userProfilePk>/<date>/<key>`.
 | `stress` | `stress-avg` | `{score}` | `daily_summary` stress.avgLevel | `stress-max`, the six `stress-*-duration`, `stress-qualifier` |
 | `body-battery` | `body-battery-max` | `{score}` | `daily_summary` bodyBattery.maxValue | `body-battery-min`, `-end`, `-charged`, `-drained` |
 | `fitness-age` | `fitness-age` | `a` | `fitness_age` fitnessAge | `fitness-age-achievable`, `vigorous-days-weekly-avg`, `vigorous-minutes-weekly-avg` |
+| `vo2-max` | `vo2-max` | `mL/kg/min` | `vo2_max` [].generic vo2MaxPreciseValue, else vo2MaxValue | |
+| `vo2-max-cycling` | `vo2-max-cycling` | `mL/kg/min` | `vo2_max` [].cycling, the same fields | |
+| `vo2-max-rowing` | `vo2-max-rowing` | `mL/kg/min` | `vo2_max` [].rowing, the same fields | |
+
+VO2 max (since mapping 0.3.0) is Garmin's estimate, and Garmin updates it only
+after an activity that qualifies (the general one after an outdoor run or walk
+with heart rate), so most days have no such Observation: read the latest one
+on or before a date, not the one of that date. An estimate whose `calendarDate`
+is not the day of its file is skipped; it belongs to its own day. Days crawled
+before tool version 1.1.0 have no `vo2_max.json`, so the history before that
+is not in the archive (see "Not mapped").
 
 ## Sleep Observations
 
@@ -259,6 +270,7 @@ not silently resampled.
 | Sleep score | 97891-6 Sleep score [R-Outcomes] | Questionnaire score. |
 | Resting calories | 69429-9 Metabolic rate --resting | A rate, not a daily total, and Garmin's value is estimated. |
 | Running power | 93342-4 Power level --peak during exercise | Exercise-test peak, not an average from a workout. |
+| VO2 max | 94122-9 Oxygen consumption (VO2)/Body weight --peak during exercise | Measured in an exercise test; Garmin's is the watch's estimate from heart rate against pace or power. The only LOINC hit for "VO2 max" (NLM LOINC search API, 2026-12-07). |
 
 ## Not mapped
 
@@ -268,6 +280,7 @@ not silently resampled.
 | `profile_settings.json` | Display preferences. Only `timeZone` is used, for offsets. |
 | `heart_rate_zones.json` | Settings snapshot taken at crawl time, not a measurement of that day. |
 | `workouts.json` | No planned-workout data in the archive. |
+| VO2 max of days crawled before tool version 1.1.0 | The endpoint was not crawled then, and a final day is not crawled again. `run --refetch` brings it for a day young enough to be re-crawled (README, "Commands"); older days stay without. |
 | `hydration`, `food_logs`, `weight_goals`, `wellness_activity`, `menstrual_cycle_*` | Empty in the archive so far. To be mapped when real data appears. |
 | `sleep.json` sleepNeed (except `actual`), nextSleepNeed, sleepAlignment, feedback and insight phrases | Recommendations and app messages, not measurements. |
 | `spo2.json` monitoringEnvironmentValues, `daily_summary` pulseOx.avgAltitudeInMeters | Altitude acclimation context; no consumer for it yet. |
