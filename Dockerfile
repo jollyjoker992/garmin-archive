@@ -1,6 +1,6 @@
 # garmin-archive: crawler, cloud backup, FHIR mapping/loading and daily scheduler.
 # Standard-library Python plus rclone; no secrets are baked in (see docs/docker.md).
-FROM rclone/rclone:1.76.0 AS rclone
+FROM rclone/rclone:1.76.1 AS rclone
 
 FROM python:3.12-slim-bookworm
 RUN apt-get update \
